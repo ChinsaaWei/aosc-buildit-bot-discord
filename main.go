@@ -57,6 +57,21 @@ var commands = []discord.ApplicationCommandCreate{
 			},
 		},
 	},
+	discord.SlashCommandCreate{
+		Name:        "pr",
+		Description: "Start a new pipeline from a PR",
+		Options: []discord.ApplicationCommandOption{
+			discord.ApplicationCommandOptionInt{
+				Name:        "pr",
+				Description: "Pull request number",
+				Required:    true,
+			},
+			discord.ApplicationCommandOptionString{
+				Name:        "archs",
+				Description: "Architectures separated by comma",
+			},
+		},
+	},
 }
 
 type BuildReq struct {
@@ -64,6 +79,11 @@ type BuildReq struct {
 	Packages  string `json:"packages"`
 	Archs     string `json:"archs"`
 	Options   string `json:"options,omitempty"`
+}
+
+type BuildPRReq struct {
+	PR    int    `json:"pr"`
+	Archs string `json:"archs,omitempty"`
 }
 
 type BuildRes struct {
@@ -80,6 +100,44 @@ func createPipeline(ctx context.Context, req BuildReq) (int, error) {
 		ctx,
 		http.MethodPost,
 		builditAPI+"/pipeline/new",
+		bytes.NewReader(body),
+	)
+	if err != nil {
+		return 0, err
+	}
+
+	httpReq.Header.Set("Authorization", "Bearer "+builditToken)
+	httpReq.Header.Set("Content-Type", "application/json")
+
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode/100 != 2 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return 0, fmt.Errorf("Buildit! returned %s : %s", resp.Status, msg)
+	}
+
+	var out BuildRes
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return 0, err
+	}
+	return out.ID, nil
+}
+
+func createPRPipeline(ctx context.Context, req BuildPRReq) (int, error) {
+	body, err := json.Marshal(req)
+	if err != nil {
+		return 0, err
+	}
+
+	httpReq, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		builditAPI+"/pipeline/new_pr",
 		bytes.NewReader(body),
 	)
 	if err != nil {
@@ -163,6 +221,41 @@ func handleBot(data discord.SlashCommandInteractionData, e *handler.CommandEvent
 	return err
 }
 
+func handlePR(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+	if !hasRole(e, roleID) {
+		return e.CreateMessage(discord.MessageCreate{
+			Content: "You do not have permission to use this command.",
+			Flags:   discord.MessageFlagEphemeral,
+		})
+	}
+
+	if err := e.DeferCreateMessage(true); err != nil {
+		return err
+	}
+
+	req := BuildPRReq{
+		PR:    data.Int("pr"),
+		Archs: data.String("archs"),
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	id, err := createPRPipeline(ctx, req)
+	if err != nil {
+		_, _ = e.CreateFollowupMessage(discord.MessageCreate{
+			Content: truncate("BuildIt error: "+err.Error(), 1900),
+		})
+		return nil
+	}
+
+	_, err = e.CreateFollowupMessage(discord.MessageCreate{
+		Content: fmt.Sprintf(
+			"Pipeline #%d created: follow up at https://buildit.aosc.io/pipelines/%d", id, id),
+	})
+	return err
+}
+
 func main() {
 	if err := godotenv.Load(); err != nil {
 		log.Println("no .env file loaded, using process environment")
@@ -182,6 +275,7 @@ func main() {
 	r.Use(middleware.Logger)
 
 	r.SlashCommand("/build", handleBot)
+	r.SlashCommand("/pr", handlePR)
 
 	client, err := disgo.New(
 		discordToken,
