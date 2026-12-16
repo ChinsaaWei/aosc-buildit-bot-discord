@@ -33,6 +33,10 @@ var (
 
 var commands = []discord.ApplicationCommandCreate{
 	discord.SlashCommandCreate{
+		Name:        "ping",
+		Description: "Check alive",
+	},
+	discord.SlashCommandCreate{
 		Name:        "build",
 		Description: "Start a new pipeline",
 		Options: []discord.ApplicationCommandOption{
@@ -181,7 +185,20 @@ func truncate(s string, n int) string {
 	return s[:n] + "..."
 }
 
-func handleBot(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+func handlePing(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+	if !hasRole(e, roleID) {
+		return e.CreateMessage(discord.MessageCreate{
+			Content: "You do not have permission to use this command.",
+			Flags:   discord.MessageFlagEphemeral,
+		})
+	}
+
+	msg := e.CreateMessage(discord.MessageCreate{
+		Content: "Pong!"})
+	return msg
+}
+
+func handleBuild(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	if !hasRole(e, roleID) {
 		return e.CreateMessage(discord.MessageCreate{
 			Content: "You do not have permission to use this command.",
@@ -274,7 +291,8 @@ func main() {
 	r.Use(middleware.Go)
 	r.Use(middleware.Logger)
 
-	r.SlashCommand("/build", handleBot)
+	r.SlashCommand("/ping", handlePing)
+	r.SlashCommand("/build", handleBuild)
 	r.SlashCommand("/pr", handlePR)
 
 	client, err := disgo.New(
