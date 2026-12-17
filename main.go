@@ -204,7 +204,7 @@ func handleBuild(data discord.SlashCommandInteractionData, e *handler.CommandEve
 		})
 	}
 
-	if err := e.DeferCreateMessage(true); err != nil {
+	if err := e.DeferCreateMessage(false); err != nil {
 		return err
 	}
 
@@ -244,7 +244,7 @@ func handlePR(data discord.SlashCommandInteractionData, e *handler.CommandEvent)
 		})
 	}
 
-	if err := e.DeferCreateMessage(true); err != nil {
+	if err := e.DeferCreateMessage(false); err != nil {
 		return err
 	}
 
