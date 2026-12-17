@@ -193,9 +193,7 @@ func handlePing(data discord.SlashCommandInteractionData, e *handler.CommandEven
 		})
 	}
 
-	msg := e.CreateMessage(discord.MessageCreate{
-		Content: "Pong!"})
-	return msg
+	return e.CreateMessage(discord.MessageCreate{Content: "Pong!"})
 }
 
 func handleBuild(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
